@@ -11,6 +11,9 @@
 #include <pebble.h>
 
 #define BUTTON_HOLD_RESET_MS 750
+// After the alarm on screen stops, a held alarm waits this long before it
+// takes over, so the user can see that the press worked
+#define ALARM_TAKEOVER_GAP_MS 1000
 // When an alarm shows (a wakeup launch, an alarm takeover, or an alarm start),
 // presses that start within this time are ignored
 #define WAKEUP_INPUT_GUARD_MS 400

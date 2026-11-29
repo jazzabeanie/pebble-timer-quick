@@ -207,6 +207,28 @@ void timer_get_sorted_slots(uint8_t *out_indices, uint8_t *out_count);
 //! @return A bitmask of slots
 uint32_t timer_running_countdown_mask(void);
 
+//! Get the value that the Timer List shows for a slot: the time left of a
+//! countdown, the elapsed time of a stopwatch, or the overtime of a countdown
+//! that has ended (then *overtime is true, and the list shows a "+")
+//! @param idx The slot
+//! @param overtime Set to true for an ended countdown
+//! @return The value in ms
+int64_t timer_slot_display_ms(uint8_t idx, bool *overtime);
+
+//! Format ms for the Timer List: "MM:SS", or "HH:MM:SS" from one hour
+//! @param buf The output buffer
+//! @param len The size of buf
+//! @param ms The time (0 or more)
+void timer_format_list_time(char *buf, size_t len, int64_t ms);
+
+//! Format the value line of a slot's Timer List row: "04:48" for a countdown,
+//! "00:12" for a stopwatch, and the length, "+" and the overtime for an ended
+//! countdown ("05:00+00:12")
+//! @param idx The slot
+//! @param buf The output buffer
+//! @param len The size of buf
+void timer_slot_format_list_value(uint8_t idx, char *buf, size_t len);
+
 //! Get the slots of a mask whose countdown has reached zero and whose alarm
 //! can still vibrate. A paused slot, a stopwatch, and a countdown whose alarm
 //! was silenced are never "ended".

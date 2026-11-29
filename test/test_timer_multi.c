@@ -221,6 +221,59 @@ static void test_sorted_slots_chrono_order(void **state) {
   assert_int_equal(indices[1], 0);
 }
 
+// Timer List value: a countdown with time left shows the time left
+static void test_display_ms_countdown(void **state) {
+  timer_slots[0] = (Timer){ .length_ms = 300000, .start_ms = 12000, .is_paused = true };
+  bool overtime = true;
+  assert_int_equal(timer_slot_display_ms(0, &overtime), 288000);
+  assert_false(overtime);
+}
+
+// Timer List value: a stopwatch shows its elapsed time, with no "+"
+static void test_display_ms_stopwatch(void **state) {
+  timer_slots[0] = (Timer){ .length_ms = 0, .start_ms = 12000, .is_paused = true };
+  bool overtime = true;
+  assert_int_equal(timer_slot_display_ms(0, &overtime), 12000);
+  assert_false(overtime);
+}
+
+// Timer List value: an ended countdown shows its overtime, not the total
+// elapsed time, and is marked for the "+"
+static void test_display_ms_overtime(void **state) {
+  timer_slots[0] = (Timer){ .length_ms = 300000, .start_ms = 312000, .is_paused = true };
+  bool overtime = false;
+  assert_int_equal(timer_slot_display_ms(0, &overtime), 12000);
+  assert_true(overtime);
+}
+
+// Timer List value: a running ended countdown uses the clock
+static void test_display_ms_running_overtime(void **state) {
+  timer_slots[0] = (Timer){ .length_ms = 60000, .start_ms = (int64_t)WATCH_T0 - 65000,
+                            .is_paused = false };
+  bool overtime = false;
+  assert_int_equal(timer_slot_display_ms(0, &overtime), 5000);
+  assert_true(overtime);
+}
+
+// Timer List value line for each kind of slot
+static void test_list_value_formats(void **state) {
+  char buf[24];
+  timer_slots[0] = (Timer){ .length_ms = 300000, .start_ms = 12000, .is_paused = true };
+  timer_slot_format_list_value(0, buf, sizeof(buf));
+  assert_string_equal(buf, "04:48");
+  timer_slots[0] = (Timer){ .length_ms = 0, .start_ms = 12000, .is_paused = true };
+  timer_slot_format_list_value(0, buf, sizeof(buf));
+  assert_string_equal(buf, "00:12");
+  timer_slots[0] = (Timer){ .length_ms = 300000, .start_ms = 312000, .is_paused = true };
+  timer_slot_format_list_value(0, buf, sizeof(buf));
+  assert_string_equal(buf, "05:00+00:12");
+  // Hours on both sides
+  timer_slots[0] = (Timer){ .length_ms = 3600000, .start_ms = 3600000 + 3723000,
+                            .is_paused = true };
+  timer_slot_format_list_value(0, buf, sizeof(buf));
+  assert_string_equal(buf, "01:00:00+01:02:03");
+}
+
 // epoch ms for 14:30:00 UTC on 1970-01-01
 #define EPOCH_14_30_UTC ((uint64_t)((14 * 3600 + 30 * 60) * 1000))
 
@@ -862,6 +915,11 @@ int main(void) {
     cmocka_unit_test_setup_teardown(test_alarm_shown_offset_is_per_slot, setup_fixed, teardown),
     cmocka_unit_test_setup_teardown(test_alarm_shown_offset_cleared, setup_fixed, teardown),
     cmocka_unit_test_setup_teardown(test_alarm_rang_slot, setup_fixed, teardown),
+    cmocka_unit_test_setup_teardown(test_display_ms_countdown, setup_fixed, teardown),
+    cmocka_unit_test_setup_teardown(test_display_ms_stopwatch, setup_fixed, teardown),
+    cmocka_unit_test_setup_teardown(test_display_ms_overtime, setup_fixed, teardown),
+    cmocka_unit_test_setup_teardown(test_display_ms_running_overtime, setup_fixed, teardown),
+    cmocka_unit_test_setup_teardown(test_list_value_formats, setup_fixed, teardown),
   };
   return cmocka_run_group_tests(tests, NULL, NULL);
 }

@@ -830,3 +830,43 @@ void timer_get_sorted_slots(uint8_t *out_indices, uint8_t *out_count) {
     out_indices[(*out_count)++] = chrono[i];
   }
 }
+
+// Get the value that the Timer List shows for a slot
+int64_t timer_slot_display_ms(uint8_t idx, bool *overtime) {
+  Timer *t = &timer_slots[idx];
+  int64_t elapsed = t->is_paused ? t->start_ms : (int64_t)epoch() - t->start_ms;
+  int64_t remaining = t->length_ms - elapsed;
+  // An ended countdown counts up its overtime; a stopwatch has length 0
+  *overtime = remaining <= 0 && t->length_ms > 0;
+  return remaining > 0 ? remaining : -remaining;
+}
+
+// Format ms as "MM:SS", or "HH:MM:SS" from one hour
+void timer_format_list_time(char *buf, size_t len, int64_t ms) {
+  uint32_t total_sec = (uint32_t)(ms / 1000);
+  uint32_t hr  = total_sec / 3600;
+  uint32_t min = (total_sec % 3600) / 60;
+  uint32_t sec = total_sec % 60;
+  if (hr > 0) {
+    snprintf(buf, len, "%02lu:%02lu:%02lu", (unsigned long)hr, (unsigned long)min,
+             (unsigned long)sec);
+  } else {
+    snprintf(buf, len, "%02lu:%02lu", (unsigned long)min, (unsigned long)sec);
+  }
+}
+
+// Format the value line of a slot's Timer List row
+void timer_slot_format_list_value(uint8_t idx, char *buf, size_t len) {
+  bool overtime;
+  int64_t value = timer_slot_display_ms(idx, &overtime);
+  if (!overtime) {
+    timer_format_list_time(buf, len, value);
+    return;
+  }
+  // An ended countdown: its length, then "+" and the overtime
+  char length_buf[12];
+  char overtime_buf[12];
+  timer_format_list_time(length_buf, sizeof(length_buf), timer_slots[idx].length_ms);
+  timer_format_list_time(overtime_buf, sizeof(overtime_buf), value);
+  snprintf(buf, len, "%s+%s", length_buf, overtime_buf);
+}

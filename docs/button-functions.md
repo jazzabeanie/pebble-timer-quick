@@ -65,8 +65,9 @@ Up to **32 timer slots** are supported (3 on aplite, where the additions below a
 
 | Timer type | Line 1 | Line 2 |
 |------------|--------|--------|
-| Countdown | Total duration (e.g. `05:00`) | Remaining time |
-| Stopwatch / chrono | Total duration + ` -->` (e.g. `05:00 -->`) | Elapsed time |
+| Countdown | Timer name | Remaining time |
+| Stopwatch | Timer name | Elapsed time |
+| Ended countdown (overtime) | Timer name | The original length, `+`, and the overtime (e.g. `05:00+00:12` for a 5:00 timer that ended 12 s ago). Tests: `test_timer_multi.c::test_list_value_formats`, `test_display_ms_countdown`, `test_display_ms_stopwatch`, `test_display_ms_overtime`, `test_display_ms_running_overtime` |
 | New Timer row | `New Timer` | Elapsed time of implicit slot |
 
 **Repeat indicator:** A repeating timer's row shows the repeat glyph (the same icon the Counting-mode "enable repeat" button uses) at the right of the name line. The glyph is tinted to the row's text color — black on the light (unselected) background, white on the black (selected) row highlight — so it stays visible in both states. Test: `test_repeat_list_icon.py::TestRepeatListIcon::test_repeat_icon_contrasts_on_both_row_states`.
@@ -219,11 +220,11 @@ Other tests: `test_list_alarm_takeover.py::TestListHoldsAlarm::test_deleted_coun
 |--------|-------|--------|-------|
 | Up | Short | Silence alarm and enter edit mode. A held alarm of another timer waits until that edit ends | `test_backlight.py::test_backlight_stays_on_when_silencing_to_edit_mode`, `test_main_logic.c::test_sim_up_on_alarm_keeps_held_alarm_waiting` |
 | Up | Long | Restart the original timer (length back to base_length_ms; if repeating, repeat count restored to base_repeat_count; countdown only) | `test_timer_workflows.py::TestRepeatCompletedTimer::test_repeat_completed_timer`, `test_timer_workflows.py::TestRepeatTimerDuringAlarm::test_hold_up_during_alarm_repeats_timer`, `test_timer_workflows.py::TestRepeatTimerDuringAlarm::test_hold_up_during_longer_alarm_repeats_timer`, `test_timer_workflows.py::TestRepeatTimerDuringAlarm::test_hold_up_during_longer_alarm_repeats_timer_old_method`, `test_main_logic.c::test_up_long_restarts_repeating_timer_after_final_alarm`, `test_main_logic.c::test_up_long_restarts_nonrepeating_timer_at_base_length` |
-| Select | Short | Silence alarm and toggle play/pause | `test_backlight.py::test_backlight_on_during_alarm`, `test_timer_workflows.py::TestPauseCompletedTimer::test_pause_completed_timer` |
+| Select | Short | Silence alarm and toggle play/pause. With `Lap Stopwatch` on, this also pauses: the press-down silences the alarm, and the click on release pauses the timer and records no lap | `test_backlight.py::test_backlight_on_during_alarm`, `test_timer_workflows.py::TestPauseCompletedTimer::test_pause_completed_timer`, `test_main_logic.c::test_sim_select_on_alarm_pauses_with_laps_enabled` |
 | Select | Long | Restart timer from base_length_ms (running) | `test_hold_select_restart.py::test_restart_during_alarm` |
 | Down | Short | Snooze: if repeating with count > 1, advance repeat (cycle restarts at base_length_ms); otherwise add 5 minutes | `test_timer_workflows.py::TestSnoozeCompletedTimer::test_snooze_completed_timer`, `test_main_logic.c::test_down_click_intermediate_repeat_keeps_base_length` |
 | Down | Long | Delete this timer and quit app; if another timer's alarm is held, show that alarm instead of quitting | `test_main_logic.c::test_hold_down_shows_held_alarm`, `test_main_logic.c::test_hold_down_exits_without_held_alarm` |
-| Back | Short | Silence alarm (timer continues as chrono). If another timer's alarm is held, it takes over at once, so Back cannot exit while an alarm is held | `test_timer_workflows.py::TestQuietAlarmBackButton::test_quiet_alarm_with_back_button`, `test_main_logic.c::test_sim_held_takes_over_on_back` |
+| Back | Short | Silence alarm (timer continues as chrono). If another timer's alarm is held, it takes over 1 s later (see "Takeover gap"), so Back cannot exit while an alarm is held | `test_timer_workflows.py::TestQuietAlarmBackButton::test_quiet_alarm_with_back_button`, `test_main_logic.c::test_sim_held_takes_over_on_back` |
 
 ### Input Guard (when an alarm shows)
 
@@ -262,10 +263,13 @@ The main window shows one timer. The app watches every other countdown that it s
 
 | Event that ends "busy" | Result | Tests |
 |------------------------|--------|-------|
-| Select, Back, or Down on the alarm (pause, silence, snooze) | The held alarm takes over at once | `test_main_logic.c::test_sim_held_takes_over_on_select`, `test_sim_held_takes_over_on_back`, `test_sim_held_takes_over_on_down`, `test_list_alarm_takeover.py::TestMainWindowTakeover::test_second_alarm_is_held_behind_the_first` |
-| The 30 s vibration ends on its own | The held alarm takes over | `test_main_logic.c::test_sim_held_takes_over_when_vibration_ends` |
+| Select, Back, or Down on the alarm (pause, silence, snooze) | The held alarm takes over 1 s later (see "Takeover gap" below) | `test_main_logic.c::test_sim_held_takes_over_on_select`, `test_sim_held_takes_over_on_back`, `test_sim_held_takes_over_on_down`, `test_list_alarm_takeover.py::TestMainWindowTakeover::test_second_alarm_is_held_behind_the_first` |
+| The 30 s vibration ends on its own | The held alarm takes over 1 s later | `test_main_logic.c::test_sim_held_takes_over_when_vibration_ends` |
 | Up on the alarm | The alarm is silenced and its edit screen opens. The held alarm waits, and takes over when that edit ends | `test_main_logic.c::test_sim_up_on_alarm_keeps_held_alarm_waiting` |
+| Up in the 1 s takeover gap | The edit screen opens. The held alarm waits, and takes over when that edit ends | `test_main_logic.c::test_sim_up_in_takeover_gap_keeps_alarm_held` |
 | An edit (New, EditSec, EditRepeat) expires to Counting | The held alarm takes over | `test_main_logic.c::test_sim_held_behind_new_mode`, `test_sim_held_behind_edit_sec`, `test_sim_held_behind_edit_repeat`, `test_list_alarm_takeover.py::TestListTakeover::test_select_new_timer_keeps_alarm_held_until_edit_ends` |
+
+**Takeover gap.** When the alarm on screen stops (a press silences, pauses, or snoozes it, or its vibration ends on its own), a held alarm waits `ALARM_TAKEOVER_GAP_MS` (1 s, `src/main.h`) before it takes over. Without the gap, the next alarm starts at the same moment as the press, and the user can think that the press did not work. The gap counts from the click that stopped the alarm (the release for Select and Down, the press-down for Back). The gap is on every platform, also aplite. Tests: `test_main_logic.c::test_sim_held_takes_over_on_select`, `test_sim_held_takes_over_on_back`, `test_sim_held_takes_over_on_down`, `test_sim_up_in_takeover_gap_keeps_alarm_held`.
 | Hold Down (delete the timer on screen) | The held alarm shows instead of the app exiting | `test_main_logic.c::test_hold_down_shows_held_alarm`, `test_hold_down_in_edit_mode_shows_held_alarm` |
 
 - The alarm screen shows the **real time** since the held timer ended, and the alarm vibrates for its **full normal time** (30 s, one vibration each second), counted from when it is shown. It does not auto-snooze because it waited. Tests: `test_main_logic.c::test_sim_held_45s_vibrates_for_full_time`, `test_timer_multi.c::test_alarm_shown_late_vibrates_for_full_time`.
@@ -349,7 +353,7 @@ When the `Lap Stopwatch` setting is enabled, a running **stopwatch's** Select bu
 
 **Split/total display (lapping enabled):**
 - The **main value** always shows the current **split** (time since the last lap; equals the total until the first lap).
-- The **header** shows the **total** elapsed since first start, prefixed with the count-up arrow (e.g. `-->12:34`), instead of the `00:00-->` base-length header.
+- The **header** of a stopwatch shows the **total** elapsed since first start, prefixed with the count-up arrow (e.g. `-->12:34`), instead of the `00:00-->` base-length header. An overtime countdown keeps its original length in the header (see below).
 - A recorded lap slot shows its own split as the main value and its cumulative time in the header (`-->` prefixed).
 
 **Restart (long-press Select, Counting mode, stopwatch running):**
@@ -358,8 +362,9 @@ When the `Lap Stopwatch` setting is enabled, a running **stopwatch's** Select bu
 
 **Header when lapping is disabled (default):**
 - A genuine stopwatch (started at 0:00, no original countdown length) shows the time of day it was started, prefixed with `@` and followed by the count-up arrow, e.g. `@12:45-->` — replacing the old `00:00-->` placeholder. Formatted per the watch's 12/24-hour clock style. A paused stopwatch's shown start time drifts forward for however long it stays paused (a known, accepted trade-off).
-- An **overtime countdown** (an ordinary countdown that ran past zero) keeps its unchanged base-length header (e.g. `05:00-->`) regardless of the `Lap Stopwatch` setting — it was never a genuine stopwatch, so it never gets the `@`-prefixed header. The `@` prefix exists specifically so a stopwatch's start-time header can't be mistaken for an overtime countdown's original length, since both would otherwise be a bare `NN:NN-->`.
+- An **overtime countdown** (an ordinary countdown that ran past zero) keeps its unchanged base-length header (e.g. `05:00-->`) regardless of the `Lap Stopwatch` setting (`test_drawing.c::test_overtime_header_shows_length_with_laps_on`, `test_stopwatch_header_shows_total_with_laps_on`) — it was never a genuine stopwatch, so it never gets the `@`-prefixed header. The `@` prefix exists specifically so a stopwatch's start-time header can't be mistaken for an overtime countdown's original length, since both would otherwise be a bare `NN:NN-->`.
 - On aplite, where the feature is compiled out, the header stays `00:00-->` unconditionally.
+- **Overtime `+` sign (every platform, also aplite):** in Counting mode, an overtime countdown shows a `+` in front of its main value (e.g. `+1:23`), so it does not look like a stopwatch. The Timer List shows the original length before the `+` (see "Timer display format"). A stopwatch (length 0) and a countdown with time left show no `+`. Tests: `test_drawing.c::test_overtime_countdown_shows_plus`, `test_paused_overtime_countdown_shows_plus`, `test_stopwatch_shows_no_plus`, `test_countdown_shows_no_plus`.
 
 | Test | Description |
 |------|-------------|

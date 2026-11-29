@@ -211,7 +211,7 @@ static void prv_format_header_text(char *buf, size_t buf_size) {
     }
   } else if (timer_is_chrono()) {
 #if LAP_FEATURE
-    if (settings_get_lap_stopwatch_enabled()) {
+    if (settings_get_lap_stopwatch_enabled() && timer_get_length_ms() == 0) {
       // Lap Stopwatch: show the total elapsed since first start, prefixed
       // with the count-up arrow (the main value shows the current split)
       int64_t total_seconds = timer_get_value_ms() / 1000;
@@ -363,6 +363,13 @@ static void prv_format_sec_ms_fields(char *buff_sec, size_t sec_n,
 #endif
 }
 
+// True when the timer is an expired countdown counting up its overtime: its
+// value has a "+" in front, so it does not look like a stopwatch
+static bool prv_is_overtime(void) {
+  return main_get_control_mode() == ControlModeCounting && timer_is_chrono() &&
+         timer_get_length_ms() > 0;
+}
+
 // Update main text drawing state
 static void prv_main_text_update_state(Layer *layer) {
   // get properties
@@ -374,6 +381,8 @@ static void prv_main_text_update_state(Layer *layer) {
   char buff[TEXT_FIELD_COUNT][8] = {{'\0'}};
   if (main_get_control_mode() == ControlModeNew || main_get_control_mode() == ControlModeEditSec) {
     snprintf(buff[0], sizeof(buff[0]), "-");
+  } else if (prv_is_overtime()) {
+    snprintf(buff[0], sizeof(buff[0]), "+");
   }
   if (hr) {
     snprintf(buff[1], sizeof(buff[1]), "%d", hr);
@@ -446,6 +455,8 @@ static void prv_render_main_text(GContext *ctx, GRect bounds) {
   char buff[TEXT_FIELD_COUNT][8] = {{'\0'}};
   if ((main_get_control_mode() == ControlModeNew || main_get_control_mode() == ControlModeEditSec) && timer_data.length_ms == 0) {
     snprintf(buff[0], sizeof(buff[0]), "-");
+  } else if (prv_is_overtime()) {
+    snprintf(buff[0], sizeof(buff[0]), "+");
   }
   if (hr) {
     snprintf(buff[1], sizeof(buff[1]), "%d", hr);

@@ -1346,6 +1346,25 @@ static void test_sim_light_stays_on_after_select_silences_alarm(void **state) {
     assert_true(prv_light_is_on());
 }
 
+// With Lap Stopwatch on, Select on a countdown that has just gone into alarm
+// silences it and pauses it. The press-down silences the alarm, so the timer
+// is then a running stopwatch: the click on release must not record a lap.
+static void test_sim_select_on_alarm_pauses_with_laps_enabled(void **state) {
+    prv_sim_launch(APP_LAUNCH_SYSTEM, 9600000);
+    prv_sim_set_short_timer(5);
+    s_mock_lap_stopwatch_enabled = true;     // on after setup: setup pauses a stopwatch
+    prv_sim_press(BUTTON_ID_SELECT, 100);    // start the countdown
+    assert_true(prv_sim_wait_for_alarm(6000) != 0);
+    prv_sim_wait(2000);
+    uint8_t slots_before = timer_count;
+    prv_sim_press(BUTTON_ID_SELECT, 100);    // silence and pause
+    assert_false(timer_is_vibrating());
+    assert_true(timer_is_paused());
+    assert_int_equal(timer_count, slots_before);  // no lap slot
+    assert_int_equal(main_data.flash_lap_slot, -1);
+    s_mock_lap_stopwatch_enabled = false;
+}
+
 // On a wakeup launch the app can open before the countdown ends (the wakeup
 // time is rounded down to whole seconds), so the alarm starts after launch.
 // A press 100 ms after the alarm appears must be ignored, however early the
@@ -1684,6 +1703,22 @@ static void prv_sim_hold_behind_alarm(uint64_t t0) {
     assert_null(s_watch_timer);
 }
 
+// The held slot 1 waits ALARM_TAKEOVER_GAP_MS after the alarm of slot 0
+// stops, so the user can see that the press worked. Then it takes over.
+// Call it at the release of the press that stopped the alarm. The gap starts
+// at the click of that press: on release, or on press-down for Back.
+static void prv_assert_held_waits_for_gap(void) {
+    uint64_t stopped = s_mock_epoch;
+    assert_int_equal(timer_get_active_slot(), 0);
+    assert_false(timer_is_vibrating());
+    assert_int_equal(prv_log_count("main_alarm_takeover"), 0);
+    prv_run_until(stopped + ALARM_TAKEOVER_GAP_MS - 100);
+    assert_int_equal(timer_get_active_slot(), 0);
+    assert_false(timer_is_vibrating());
+    assert_int_equal(prv_log_count("main_alarm_takeover"), 0);
+    prv_run_until(stopped + ALARM_TAKEOVER_GAP_MS + 50);
+}
+
 // The held slot 1 took over: it is on screen, vibrating, unchanged, and shows
 // the real time since it ended (it ended 15 s after t0)
 static void prv_assert_held_took_over(uint64_t t0) {
@@ -1707,34 +1742,51 @@ static void test_sim_hold_logged_once(void **state) {
     prv_assert_alarm_showing(0);
 }
 
-// 1.4b: Select silences slot 0, and slot 1 takes over at once
+// 1.4b: Select silences slot 0, and slot 1 takes over 1 s later
 static void test_sim_held_takes_over_on_select(void **state) {
     uint64_t t0 = 25000000;
     prv_sim_hold_behind_alarm(t0);
     prv_sim_press(BUTTON_ID_SELECT, 100);
+    prv_assert_held_waits_for_gap();
     prv_assert_held_took_over(t0);
     assert_true(timer_slots[0].is_paused);
 }
 
-// 1.4b: Back silences slot 0, and slot 1 takes over at once
+// 1.4b: Back silences slot 0, and slot 1 takes over 1 s later
 static void test_sim_held_takes_over_on_back(void **state) {
     uint64_t t0 = 26000000;
     prv_sim_hold_behind_alarm(t0);
     prv_sim_press(BUTTON_ID_BACK, 50);
+    prv_assert_held_waits_for_gap();
     prv_assert_held_took_over(t0);
     assert_int_equal(s_window_pop_count, 0);
     assert_false(timer_slots[0].can_vibrate);
 }
 
-// 1.4b: Down snoozes slot 0, and slot 1 takes over at once
+// 1.4b: Down snoozes slot 0, and slot 1 takes over 1 s later
 static void test_sim_held_takes_over_on_down(void **state) {
     uint64_t t0 = 27000000;
     prv_sim_hold_behind_alarm(t0);
     prv_sim_press(BUTTON_ID_DOWN, 100);
+    prv_assert_held_waits_for_gap();
     prv_assert_held_took_over(t0);
     assert_int_equal(timer_slots[0].length_ms, MIN_MS + SNOOZE_INCREMENT_MS);
     // The snoozed timer is watched again
     assert_true(timer_watch_mask() & 1);
+}
+
+// A press of Up in the 1 s gap opens the edit screen: the held alarm then
+// waits for the edit to end, as usual
+static void test_sim_up_in_takeover_gap_keeps_alarm_held(void **state) {
+    uint64_t t0 = 27500000;
+    prv_sim_hold_behind_alarm(t0);
+    prv_sim_press(BUTTON_ID_SELECT, 100);
+    prv_sim_wait(400);
+    prv_sim_press(BUTTON_ID_UP, 100);
+    assert_int_equal(main_data.control_mode, ControlModeNew);
+    prv_sim_wait(ALARM_TAKEOVER_GAP_MS);
+    assert_int_equal(timer_get_active_slot(), 0);
+    assert_int_equal(prv_log_count("main_alarm_takeover"), 0);
 }
 
 // 1.4b: the 30 s vibration of slot 0 ends on its own, and slot 1 takes over
@@ -1854,6 +1906,7 @@ static void test_sim_two_held_open_in_order(void **state) {
     // Silence slot 0: the first to end (slot 2) opens. Slot 1 does not take
     // over inside that takeover; it is held behind the new alarm.
     prv_sim_press(BUTTON_ID_SELECT, 100);
+    prv_sim_wait(ALARM_TAKEOVER_GAP_MS);   // the held alarm waits for the gap
     prv_assert_alarm_showing(2);
     assert_int_equal(prv_log_count("main_alarm_takeover,slot=2"), 1);
     assert_int_equal(prv_log_count("main_alarm_takeover,slot=1"), 0);
@@ -1863,6 +1916,7 @@ static void test_sim_two_held_open_in_order(void **state) {
     // Silence slot 2 after the guard window: slot 1 opens
     prv_sim_wait(1000);
     prv_sim_press(BUTTON_ID_BACK, 50);
+    prv_sim_wait(ALARM_TAKEOVER_GAP_MS);   // the held alarm waits for the gap
     prv_assert_alarm_showing(1);
     assert_int_equal(prv_log_count("main_alarm_takeover,slot=1"), 1);
     assert_int_equal(prv_log_count("alarm_held,slot=1"), 1);
@@ -2065,6 +2119,7 @@ static void test_exit_held_and_active_ending_sooner(void **state) {
     // Silence the first alarm after the guard window: the other one takes over
     prv_sim_wait(1000);
     prv_sim_press(BUTTON_ID_BACK, 50);
+    prv_sim_wait(ALARM_TAKEOVER_GAP_MS);   // the held alarm waits for the gap
     assert_true(timer_is_vibrating());
     assert_int_equal(timer_get_active_slot(), 1 - first);
     assert_int_equal(prv_log_count("TEST_STATE:alarm_start"), 2);
@@ -2142,6 +2197,7 @@ static void test_exit_two_non_active(void **state) {
     assert_int_equal(prv_log_count("alarm_held,slot=2"), 1);
 
     prv_sim_press(BUTTON_ID_BACK, 50);
+    prv_sim_wait(ALARM_TAKEOVER_GAP_MS);   // the held alarm waits for the gap
     prv_assert_alarm_showing(2);
 }
 
@@ -2272,6 +2328,7 @@ static void test_backup_launch_holds_second_ended_countdown(void **state) {
 
     prv_sim_wait(1000);
     prv_sim_press(BUTTON_ID_BACK, 50);
+    prv_sim_wait(ALARM_TAKEOVER_GAP_MS);   // the held alarm waits for the gap
     prv_assert_alarm_showing(1);
     assert_int_equal(timer_get_value_ms(), (int64_t)(s_mock_epoch - (t0 + 60000)));
 }
@@ -2302,6 +2359,7 @@ static void test_wakeup_launch_for_held_alarm(void **state) {
     assert_int_equal(timer_slots[1].auto_snooze_count, 0);
 
     prv_sim_press(BUTTON_ID_SELECT, 100);
+    prv_sim_wait(ALARM_TAKEOVER_GAP_MS);   // the held alarm waits for the gap
     prv_assert_alarm_showing(2);
     assert_int_equal(timer_slots[2].auto_snooze_count, 0);
 }
@@ -2696,6 +2754,7 @@ static void test_silence_clears_bit_and_held_takes_over(void **state) {
     assert_int_equal(timer_watch_mask(), 0x3);
 
     prv_sim_press(BUTTON_ID_SELECT, 100);
+    prv_sim_wait(ALARM_TAKEOVER_GAP_MS);   // the held alarm waits for the gap
     prv_assert_alarm_showing(1);
     assert_int_equal(timer_watch_mask(), 0x2);
 }
@@ -3117,6 +3176,7 @@ int main(void) {
         cmocka_unit_test(test_sim_countdown_never_counts_up_sweep),
         cmocka_unit_test(test_sim_light_stays_on_after_select_starts_timer),
         cmocka_unit_test(test_sim_light_stays_on_after_select_silences_alarm),
+        cmocka_unit_test(test_sim_select_on_alarm_pauses_with_laps_enabled),
         cmocka_unit_test(test_sim_guard_covers_alarm_start_after_early_wakeup),
         cmocka_unit_test(test_wakeup_guard_select_press_in_window_ignored),
         cmocka_unit_test(test_wakeup_guard_up_press_in_window_ignored),
@@ -3165,6 +3225,7 @@ int main(void) {
         cmocka_unit_test_teardown(test_sim_held_takes_over_on_select, prv_sim_teardown),
         cmocka_unit_test_teardown(test_sim_held_takes_over_on_back, prv_sim_teardown),
         cmocka_unit_test_teardown(test_sim_held_takes_over_on_down, prv_sim_teardown),
+        cmocka_unit_test_teardown(test_sim_up_in_takeover_gap_keeps_alarm_held, prv_sim_teardown),
         cmocka_unit_test_teardown(test_sim_held_takes_over_when_vibration_ends, prv_sim_teardown),
         cmocka_unit_test_teardown(test_sim_up_on_alarm_keeps_held_alarm_waiting, prv_sim_teardown),
         cmocka_unit_test_teardown(test_sim_held_behind_new_mode, prv_sim_teardown),

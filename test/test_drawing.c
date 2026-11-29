@@ -311,7 +311,8 @@ bool settings_get_show_snooze_icon(void) { return true; }
 bool settings_get_swap_back_and_select_long(void) { return false; }
 bool settings_get_multiple_timers_enabled(void) { return false; }
 bool settings_get_voice_naming_enabled(void) { return false; }
-bool settings_get_lap_stopwatch_enabled(void) { return false; }
+static bool mock_lap_enabled = false;
+bool settings_get_lap_stopwatch_enabled(void) { return mock_lap_enabled; }
 
 // No warning overlay active in drawing unit tests
 const char *main_get_warning_message(void) { return NULL; }
@@ -369,6 +370,7 @@ static void reset_ms_mocks(void) {
     mock_is_paused = true;
     mock_epoch = 0;
     mock_last_interaction_time = 0;
+    mock_lap_enabled = false;
 }
 
 // 1.1: paused chrono under one hour shows milliseconds as M:SS.mmm
@@ -410,6 +412,84 @@ static void test_paused_chrono_over_hour_hides_ms(void **state) {
     // ...but no millisecond group is shown.
     assert_null(strchr(rendered, '.'));
 }
+
+// An expired countdown counts up its overtime with a "+" in front, so it
+// does not look like a stopwatch
+static void test_overtime_countdown_shows_plus(void **state) {
+    reset_ms_mocks();
+    mock_is_chrono = true;
+    mock_is_paused = false;
+    mock_length_ms = 5 * 60 * 1000;
+    mock_min = 0; mock_sec = 12;
+    mock_value_ms = 12 * 1000;
+
+    assert_string_equal(render_main_text(), "+0:12");
+}
+
+// A paused overtime countdown keeps the "+" (with its milliseconds)
+static void test_paused_overtime_countdown_shows_plus(void **state) {
+    reset_ms_mocks();
+    mock_is_chrono = true;
+    mock_is_paused = true;
+    mock_length_ms = 5 * 60 * 1000;
+    mock_min = 1; mock_sec = 2; mock_ms = 30;
+    mock_value_ms = 62 * 1000 + 30;
+
+    assert_string_equal(render_main_text(), "+1:02.030");
+}
+
+// A stopwatch (length 0) has no "+"
+static void test_stopwatch_shows_no_plus(void **state) {
+    reset_ms_mocks();
+    mock_is_chrono = true;
+    mock_is_paused = false;
+    mock_length_ms = 0;
+    mock_min = 0; mock_sec = 12;
+    mock_value_ms = 12 * 1000;
+
+    assert_string_equal(render_main_text(), "0:12");
+}
+
+// A countdown with time left has no "+"
+static void test_countdown_shows_no_plus(void **state) {
+    reset_ms_mocks();
+    mock_is_chrono = false;
+    mock_is_paused = false;
+    mock_length_ms = 5 * 60 * 1000;
+    mock_min = 4; mock_sec = 48;
+    mock_value_ms = (4 * 60 + 48) * 1000;
+
+    assert_null(strchr(render_main_text(), '+'));
+}
+
+#if LAP_FEATURE
+// With Lap Stopwatch on, an expired countdown's header still shows its
+// original length, not the lap total
+static void test_overtime_header_shows_length_with_laps_on(void **state) {
+    reset_ms_mocks();
+    mock_lap_enabled = true;
+    mock_is_chrono = true;
+    mock_is_paused = false;
+    mock_length_ms = 5 * 60 * 1000;
+    mock_value_ms = 12 * 1000;
+    char hdr[24];
+    prv_format_header_text(hdr, sizeof(hdr));
+    assert_string_equal(hdr, "05:00-->");
+}
+
+// With Lap Stopwatch on, a stopwatch's header shows the total
+static void test_stopwatch_header_shows_total_with_laps_on(void **state) {
+    reset_ms_mocks();
+    mock_lap_enabled = true;
+    mock_is_chrono = true;
+    mock_is_paused = false;
+    mock_length_ms = 0;
+    mock_value_ms = 12 * 1000;
+    char hdr[24];
+    prv_format_header_text(hdr, sizeof(hdr));
+    assert_string_equal(hdr, "-->00:12");
+}
+#endif
 
 // The repeat counter ("<n>x") must be drawn in black to match the other
 // (black) icons on color displays (PBL_IF_COLOR_ELSE resolves to the color
@@ -642,6 +722,14 @@ static void test_aplite_loads_and_draws_no_icons(void **state) {
 int main(void) {
     const struct CMUnitTest tests[] = {
         cmocka_unit_test(test_text_layout_change_does_not_pile_up_animations),
+        cmocka_unit_test(test_overtime_countdown_shows_plus),
+        cmocka_unit_test(test_paused_overtime_countdown_shows_plus),
+        cmocka_unit_test(test_stopwatch_shows_no_plus),
+        cmocka_unit_test(test_countdown_shows_no_plus),
+#if LAP_FEATURE
+        cmocka_unit_test(test_overtime_header_shows_length_with_laps_on),
+        cmocka_unit_test(test_stopwatch_header_shows_total_with_laps_on),
+#endif
 #if LAP_FEATURE
         cmocka_unit_test(test_freeze_shows_running_slot_paused_at_freeze_time),
 #if BUTTON_ICONS_FEATURE

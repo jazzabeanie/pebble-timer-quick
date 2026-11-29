@@ -65,6 +65,7 @@ static struct {
     bool        select_press_pending; //< True from that press-down until the press resolves
     bool        select_multi_armed;   //< True while Select has the double-press subscription
     AppTimer    *freeze_timer;        //< Ends the display freeze if no click handler resolves the press
+    bool        select_silenced_alarm; //< True when the press-down of this Select silenced an alarm
 #endif
   } main_data;
 
@@ -91,6 +92,11 @@ static uint8_t s_blocked_buttons = 0;   //< One bit per ButtonId: its current pr
 static AppTimer *s_watch_timer = NULL;
 // Slots whose hold has been logged, so each hold is logged once
 static uint32_t s_held_logged_mask = 0;
+// Epoch (ms) when the alarm on screen stopped: a held alarm waits
+// ALARM_TAKEOVER_GAP_MS after it before it takes over
+static uint64_t s_alarm_stopped_ms = 0;
+// True when the alarm on screen vibrated at the last alarm watch check
+static bool s_watch_saw_vibrating = false;
 
 #ifdef PBL_MICROPHONE
 // Voice naming: dictation session for the Up+Back chord rename gesture
@@ -905,6 +911,13 @@ static void prv_watch_arm(void) {
   if (timer_alarm_rang_slot() == (int8_t)active && !timer_is_vibrating()) {
     timer_watch_clear(active);
   }
+  // The alarm on screen stopped since the last check (silenced, snoozed, or
+  // ended on its own): start the takeover gap
+  bool vibrating = timer_is_vibrating();
+  if (s_watch_saw_vibrating && !vibrating) {
+    s_alarm_stopped_ms = epoch();
+  }
+  s_watch_saw_vibrating = vibrating;
   timer_watch_add_running();
   // The main refresh checks the active slot itself
   uint32_t mask = timer_watch_mask() & ~(1u << active);
@@ -920,7 +933,16 @@ static void prv_watch_arm(void) {
         s_held_logged_mask |= 1u << fresh;
       }
     } else {
-      prv_take_over(timer_find_ended_countdown(mask));
+      // Free, but the alarm on screen has just stopped: wait for the gap to
+      // end, so the user sees that the press worked before the next alarm
+      uint64_t gap_end = s_alarm_stopped_ms + ALARM_TAKEOVER_GAP_MS;
+      uint64_t now = epoch();
+      if (now < gap_end) {
+        s_watch_timer = app_timer_register((uint32_t)(gap_end - now),
+                                           prv_watch_timer_callback, NULL);
+      } else {
+        prv_take_over(timer_find_ended_countdown(mask));
+      }
     }
     return;
   }
@@ -1094,8 +1116,12 @@ static void prv_select_click_handler(ClickRecognizerRef recognizer, void *ctx) {
 #if LAP_FEATURE
   // The press resolved as a single press: end the display freeze
   int64_t press_ms = prv_select_press_end();
+  bool silenced_alarm = main_data.select_silenced_alarm;
+  main_data.select_silenced_alarm = false;
+#else
+  bool silenced_alarm = false;
 #endif
-  if (prv_handle_alarm()) {
+  if (prv_handle_alarm() || silenced_alarm) {
     if (main_data.control_mode == ControlModeCounting) {
       timer_toggle_play_pause();
     }
@@ -1154,9 +1180,13 @@ static void prv_select_raw_click_handler(ClickRecognizerRef recognizer, void *ct
   prv_reset_new_expire_timer();
   timer_reset_auto_snooze();
   // stop vibration
-  prv_handle_alarm();
 #if LAP_FEATURE
+  // Remember it: the silenced alarm is a running stopwatch, and the click on
+  // release must pause it, not record a lap
+  main_data.select_silenced_alarm = prv_handle_alarm();
   prv_select_press_begin();
+#else
+  prv_handle_alarm();
 #endif
   // animate and refresh
   drawing_start_reset_animation();
@@ -1196,6 +1226,7 @@ static void prv_select_long_click_handler(ClickRecognizerRef recognizer, void *c
 #if LAP_FEATURE
   // The press resolved as a long press: end the display freeze
   prv_select_press_end();
+  main_data.select_silenced_alarm = false;
 #endif
 
   // EditSec: toggle to New mode (or add time if swap is on)

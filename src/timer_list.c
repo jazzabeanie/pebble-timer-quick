@@ -124,36 +124,11 @@ static void prv_log_list_state(const char *event) {
 // Helpers
 //
 
-static void prv_format_time(char *buf, size_t len, int64_t ms) {
-  if (ms < 0) ms = 0;
-  uint32_t total_sec = (uint32_t)(ms / 1000);
-  uint32_t hr  = total_sec / 3600;
-  uint32_t min = (total_sec % 3600) / 60;
-  uint32_t sec = total_sec % 60;
-  if (hr > 0) {
-    snprintf(buf, len, "%02lu:%02lu:%02lu", (unsigned long)hr, (unsigned long)min, (unsigned long)sec);
-  } else {
-    snprintf(buf, len, "%02lu:%02lu", (unsigned long)min, (unsigned long)sec);
-  }
-}
-
 // Returns elapsed_ms for a slot (handles running vs. paused)
 static int64_t prv_slot_elapsed(uint8_t idx) {
   Timer *t = &timer_slots[idx];
   if (t->is_paused) return t->start_ms;
   return (int64_t)epoch() - t->start_ms;
-}
-
-// Returns true if slot is a stopwatch (chrono)
-static bool prv_slot_is_chrono(uint8_t idx) {
-  Timer *t = &timer_slots[idx];
-  return t->length_ms - prv_slot_elapsed(idx) <= 0;
-}
-
-// Returns remaining ms for a countdown slot (positive = time left)
-static int64_t prv_slot_remaining(uint8_t idx) {
-  Timer *t = &timer_slots[idx];
-  return t->length_ms - prv_slot_elapsed(idx);
 }
 
 // Returns the slot index for a given display row, or SLOT_DELETE_ALL for the
@@ -316,18 +291,13 @@ static void prv_layer_update_proc(Layer *layer, GContext *ctx) {
       // "New Timer" entry
       snprintf(line1, sizeof(line1), "New Timer");
       int64_t elapsed = prv_slot_elapsed((uint8_t)s_implicit_idx);
-      prv_format_time(line2, sizeof(line2), elapsed);
+      timer_format_list_time(line2, sizeof(line2), elapsed < 0 ? 0 : elapsed);
     } else {
       // Existing timer
       strncpy(line1, timer_slots[slot].name, sizeof(line1) - 1);
       line1[sizeof(line1) - 1] = '\0';
-      if (prv_slot_is_chrono((uint8_t)slot)) {
-        int64_t elapsed = prv_slot_elapsed((uint8_t)slot);
-        prv_format_time(line2, sizeof(line2), elapsed);
-      } else {
-        int64_t remaining = prv_slot_remaining((uint8_t)slot);
-        prv_format_time(line2, sizeof(line2), remaining);
-      }
+      // An ended countdown shows its length, "+" and its overtime
+      timer_slot_format_list_value((uint8_t)slot, line2, sizeof(line2));
     }
 
     // Reserve room on the name line for the repeat glyph so long names don't
