@@ -83,7 +83,7 @@ Up+Back chord:
 
 Requirements:
 
-- The **Voice naming** setting must be enabled (configurable in the app settings).
+- The **Voice naming** setting must be enabled. It is on by default (configurable in the app settings).
 - Only available on microphone-equipped Pebbles — every platform *except* aplite
   (i.e. not on the original Pebble or Pebble Steel).
 - Requires a connected phone, since dictation uses the Pebble phone app.

@@ -188,7 +188,7 @@ void settings_init(SettingsChangeCallback on_change) {
     .show_snooze_icon        = true,
     .swap_back_and_select_long = false,
     .multiple_timers_enabled   = true,
-    .voice_naming_enabled      = false,
+    .voice_naming_enabled      = true,
     .lap_stopwatch_enabled     = false,
     .screen_on_seconds         = SCREEN_ON_SECONDS_DEF,
     .down_extra_seconds        = DOWN_EXTRA_SECONDS_DEF,

@@ -28,6 +28,7 @@ TEST_MNEMONIC_SRCS = test_mnemonic.c
 TEST_EPOCH_SRCS = test_epoch.c
 TEST_TIMER_APLITE_SRCS = test_timer_aplite.c
 TEST_ANIMATION_SRCS = test_animation.c
+TEST_SETTINGS_SRCS = test_settings.c
 
 # Output
 TEST_TIMER_BIN = run_test_timer
@@ -39,10 +40,11 @@ TEST_EPOCH_BIN = run_test_epoch
 TEST_TIMER_APLITE_BIN = run_test_timer_aplite
 TEST_ANIMATION_BIN = run_test_animation
 TEST_DRAWING_APLITE_BIN = run_test_drawing_aplite
+TEST_SETTINGS_BIN = run_test_settings
 
-.PHONY: all test test_timer test_main test_drawing test_timer_multi test_mnemonic test_epoch test_timer_aplite test_animation test_drawing_aplite clean
+.PHONY: all test test_timer test_main test_drawing test_timer_multi test_mnemonic test_epoch test_timer_aplite test_animation test_drawing_aplite test_settings clean
 
-all: $(TEST_TIMER_BIN) $(TEST_MAIN_BIN) $(TEST_DRAWING_BIN) $(TEST_TIMER_MULTI_BIN) $(TEST_MNEMONIC_BIN) $(TEST_EPOCH_BIN) $(TEST_TIMER_APLITE_BIN) $(TEST_ANIMATION_BIN) $(TEST_DRAWING_APLITE_BIN)
+all: $(TEST_TIMER_BIN) $(TEST_MAIN_BIN) $(TEST_DRAWING_BIN) $(TEST_TIMER_MULTI_BIN) $(TEST_MNEMONIC_BIN) $(TEST_EPOCH_BIN) $(TEST_TIMER_APLITE_BIN) $(TEST_ANIMATION_BIN) $(TEST_DRAWING_APLITE_BIN) $(TEST_SETTINGS_BIN)
 
 $(TEST_TIMER_BIN): $(TEST_TIMER_SRCS) $(TIMER_SRCS) $(MNEMONIC_SRCS)
 	$(CC) $(CFLAGS) $(INCLUDES) $^ -o $@ $(LDFLAGS) $(LIBS)
@@ -87,8 +89,13 @@ $(TEST_ANIMATION_BIN): $(TEST_ANIMATION_SRCS) $(SRC_DIR)/animation.c
 $(TEST_DRAWING_APLITE_BIN): $(TEST_DRAWING_SRCS) $(SRC_DIR)/drawing.c
 	$(CC) $(CFLAGS) -DPBL_PLATFORM_APLITE $(INCLUDES) $(TEST_DRAWING_SRCS) -o $@ $(LDFLAGS) $(LIBS)
 
+# settings.c is #included by the test. The aplite configuration leaves out the
+# AppMessage sync code; the defaults are the same on every platform.
+$(TEST_SETTINGS_BIN): $(TEST_SETTINGS_SRCS) $(SRC_DIR)/settings.c
+	$(CC) $(CFLAGS) -DPBL_PLATFORM_APLITE $(INCLUDES) $(TEST_SETTINGS_SRCS) -o $@ $(LDFLAGS) $(LIBS)
+
 # Run all tests
-test: test_timer test_main test_drawing test_timer_multi test_mnemonic test_epoch test_timer_aplite test_animation test_drawing_aplite
+test: test_timer test_main test_drawing test_timer_multi test_mnemonic test_epoch test_timer_aplite test_animation test_drawing_aplite test_settings
 
 # Run individual tests
 test_timer: $(TEST_TIMER_BIN)
@@ -118,5 +125,8 @@ test_animation: $(TEST_ANIMATION_BIN)
 test_drawing_aplite: $(TEST_DRAWING_APLITE_BIN)
 	./$(TEST_DRAWING_APLITE_BIN)
 
+test_settings: $(TEST_SETTINGS_BIN)
+	./$(TEST_SETTINGS_BIN)
+
 clean:
-	rm -f $(TEST_TIMER_BIN) $(TEST_MAIN_BIN) $(TEST_DRAWING_BIN) $(TEST_TIMER_MULTI_BIN) $(TEST_MNEMONIC_BIN) $(TEST_EPOCH_BIN) $(TEST_TIMER_APLITE_BIN) $(TEST_ANIMATION_BIN) $(TEST_DRAWING_APLITE_BIN)
+	rm -f $(TEST_TIMER_BIN) $(TEST_MAIN_BIN) $(TEST_DRAWING_BIN) $(TEST_TIMER_MULTI_BIN) $(TEST_MNEMONIC_BIN) $(TEST_EPOCH_BIN) $(TEST_TIMER_APLITE_BIN) $(TEST_ANIMATION_BIN) $(TEST_DRAWING_APLITE_BIN) $(TEST_SETTINGS_BIN)

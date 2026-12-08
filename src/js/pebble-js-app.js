@@ -29,7 +29,7 @@ function sendSettingsToWatch(attempt) {
       '10': getOr('show_snooze_icon',        true)  ? 1 : 0,
       '12': getOr('swap_back_and_select_long', false) ? 1 : 0,
       '13': getOr('multiple_timers_enabled',   true)  ? 1 : 0,
-      '14': getOr('voice_naming_enabled',      false) ? 1 : 0,
+      '14': getOr('voice_naming_enabled',      true)  ? 1 : 0,
       '15': getOr('lap_stopwatch_enabled',     false) ? 1 : 0,
       '16': clampInt(getOr('screen_on_seconds',  10), 1, 3600),
       '17': clampInt(getOr('down_extra_seconds', 60), 0, 3600)
@@ -121,7 +121,7 @@ Pebble.addEventListener('showConfiguration', function() {
 
     section('General', [
       row('Multiple Timers', 'multiple_timers_enabled'),
-      rowOff('Voice Naming (Pebble 2 only)', 'voice_naming_enabled'),
+      row('Voice Naming (not on original Pebble)', 'voice_naming_enabled'),
       rowOff('Lap Stopwatch (not on original Pebble)', 'lap_stopwatch_enabled'),
     ].join('')),
 
