@@ -435,6 +435,9 @@ bool wakeup_get_launch_event(WakeupId *wakeup_id, int32_t *cookie) {
 // We redefine main to avoid conflict, and to allow us to test static functions
 #define main app_main
 #include "../src/main.c"
+
+// PROTOTYPE (next-timer plugin): never delay the exit in these tests
+bool plugin_sync_exit(Window *window) { return false; }
 #undef main
 
 // Put the app's static state back to what a new process starts with. Every

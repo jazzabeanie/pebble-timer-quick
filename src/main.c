@@ -10,6 +10,7 @@
 #include <pebble.h>
 #include "main.h"
 #include "drawing.h"
+#include "plugin_sync.h"
 #include "settings.h"
 #include "timer.h"
 #include "timer_list.h"
@@ -991,7 +992,8 @@ static void prv_back_click_handler(ClickRecognizerRef recognizer, void *ctx) {
     prv_reset_new_expire_timer();
   } else {
     // view the lap just recorded, else silence the alarm, or quit if no alarm
-    if (!prv_flash_view_lap() && !prv_handle_alarm()) {
+    if (!prv_flash_view_lap() && !prv_handle_alarm() &&
+        !plugin_sync_exit(main_data.window)) {
       window_stack_pop(true);
     }
   }

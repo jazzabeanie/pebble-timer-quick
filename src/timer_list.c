@@ -3,6 +3,7 @@
 
 #include <pebble.h>
 #include "timer_list.h"
+#include "plugin_sync.h"
 #include "timer.h"
 #include "utility.h"
 #include "main.h"
@@ -473,7 +474,9 @@ static void prv_back_click_handler(ClickRecognizerRef recognizer, void *ctx) {
     return;
   }
   // Implicit slot stays → persisted on terminate; exit the app
-  window_stack_pop_all(true);
+  if (!plugin_sync_exit(s_window)) {
+    window_stack_pop_all(true);
+  }
 }
 
 static void prv_down_long_click_handler(ClickRecognizerRef recognizer, void *ctx) {
