@@ -1,7 +1,7 @@
 """
 Asset checks for the app's launcher menu icon.
 
-`appinfo.json` declares images/timer_icon.png as IMAGE_ICON with "menuIcon": true.
+`package.json` declares images/timer_icon.png as IMAGE_ICON with "menuIcon": true.
 The launcher draws menu icons as-is - it does not recolour them - so artwork made
 entirely of white pixels disappears against the launcher's light unselected rows
 and is only visible on the highlighted row. That is exactly the bug these checks
