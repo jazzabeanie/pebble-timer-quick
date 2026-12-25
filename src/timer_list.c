@@ -3,6 +3,7 @@
 
 #include <pebble.h>
 #include "timer_list.h"
+#include "plugin_sync.h"
 #include "timer.h"
 #include "utility.h"
 #include "main.h"
@@ -243,6 +244,7 @@ static void prv_layer_update_proc(Layer *layer, GContext *ctx) {
   // Transient overlays: the Delete all hint, or the slot-limit warning fired
   // by creating the implicit timer while this window is on top
 #if LAP_FEATURE
+  // main_get_warning_message() also has the "Deleted" of an exit wait
   const char *overlay = s_show_hint ? "Hold Down to clear all timers"
                                     : main_get_warning_message();
   if (overlay) {
@@ -347,12 +349,26 @@ static void prv_layer_update_proc(Layer *layer, GContext *ctx) {
 }
 
 
+// Close the app from the list, after an exit wait if the phone needs one
+static void prv_close_app(bool deleted) {
+  if (!plugin_sync_exit(s_window, deleted)) {
+    window_stack_pop_all(true);
+  } else if (s_layer) {
+    layer_mark_dirty(s_layer);
+  }
+}
+
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Idle / Refresh Timers
 //
 
 static void prv_idle_callback(void *data) {
   s_idle_timer = NULL;
+  // The exit wait closes the app itself
+  if (plugin_sync_is_exiting()) {
+    return;
+  }
   // A held alarm takes over instead of the app going to the background, so
   // the list hides an alarm for 30 s after the last press at most. The
   // implicit slot stays as a stopwatch, as it does without an alarm.
@@ -361,7 +377,7 @@ static void prv_idle_callback(void *data) {
   }
   prv_log_list_state("timer_list_idle_background");
   // Implicit slot stays in array → will be persisted on terminate
-  window_stack_pop_all(true);
+  prv_close_app(false);
 }
 
 static void prv_restart_idle_timer(void) {
@@ -371,7 +387,11 @@ static void prv_restart_idle_timer(void) {
 
 static void prv_refresh_callback(void *data) {
   s_refresh_timer = NULL;
-  prv_update_alarm_marks();
+  // The end of an exit wait checks the alarms
+  if (!plugin_sync_is_exiting()) {
+    prv_update_alarm_marks();
+    plugin_sync_update();
+  }
   if (s_layer) layer_mark_dirty(s_layer);
   s_refresh_timer = app_timer_register(REFRESH_MS, prv_refresh_callback, NULL);
 }
@@ -473,7 +493,7 @@ static void prv_back_click_handler(ClickRecognizerRef recognizer, void *ctx) {
     return;
   }
   // Implicit slot stays → persisted on terminate; exit the app
-  window_stack_pop_all(true);
+  prv_close_app(false);
 }
 
 static void prv_down_long_click_handler(ClickRecognizerRef recognizer, void *ctx) {
@@ -491,7 +511,7 @@ static void prv_down_long_click_handler(ClickRecognizerRef recognizer, void *ctx
     s_selected_row = 0;
     timer_persist_store();
     prv_log_list_state("timer_list_delete_all");
-    window_stack_pop_all(true);
+    prv_close_app(true);
     return;
   }
 #endif
@@ -505,7 +525,7 @@ static void prv_down_long_click_handler(ClickRecognizerRef recognizer, void *ctx
     if (prv_alarm_take_over(-1)) {
       return;
     }
-    window_stack_pop_all(true);
+    prv_close_app(false);
     return;
   }
 
@@ -545,7 +565,7 @@ static void prv_down_long_click_handler(ClickRecognizerRef recognizer, void *ctx
   if (s_sorted_count == 0) {
     if (s_implicit_idx < 0) {
       // No timers left and no New Timer row to select: exit like before
-      window_stack_pop_all(true);
+      prv_close_app(true);
       return;
     }
     s_selected_row = 0;  // New Timer row
@@ -559,7 +579,7 @@ static void prv_down_long_click_handler(ClickRecognizerRef recognizer, void *ctx
 #else
   // Clamp selection (previous behavior)
   if (s_total_rows == 0) {
-    window_stack_pop_all(true);
+    prv_close_app(true);
     return;
   }
   if (s_selected_row >= (int16_t)s_total_rows) {
@@ -686,6 +706,10 @@ static void prv_window_unload(Window *window) {
 
 bool timer_list_is_on_top(void) {
   return s_on_top;
+}
+
+bool timer_list_take_over_alarm(void) {
+  return s_on_top && prv_alarm_take_over(-1);
 }
 
 void timer_list_window_push(void) {

@@ -29,6 +29,7 @@ TEST_EPOCH_SRCS = test_epoch.c
 TEST_TIMER_APLITE_SRCS = test_timer_aplite.c
 TEST_ANIMATION_SRCS = test_animation.c
 TEST_SETTINGS_SRCS = test_settings.c
+TEST_PLUGIN_SYNC_SRCS = test_plugin_sync.c
 
 # Output
 TEST_TIMER_BIN = run_test_timer
@@ -41,10 +42,11 @@ TEST_TIMER_APLITE_BIN = run_test_timer_aplite
 TEST_ANIMATION_BIN = run_test_animation
 TEST_DRAWING_APLITE_BIN = run_test_drawing_aplite
 TEST_SETTINGS_BIN = run_test_settings
+TEST_PLUGIN_SYNC_BIN = run_test_plugin_sync
 
-.PHONY: all test test_timer test_main test_drawing test_timer_multi test_mnemonic test_epoch test_timer_aplite test_animation test_drawing_aplite test_settings clean
+.PHONY: all test test_timer test_main test_drawing test_timer_multi test_mnemonic test_epoch test_timer_aplite test_animation test_drawing_aplite test_settings test_plugin_sync test_js clean
 
-all: $(TEST_TIMER_BIN) $(TEST_MAIN_BIN) $(TEST_DRAWING_BIN) $(TEST_TIMER_MULTI_BIN) $(TEST_MNEMONIC_BIN) $(TEST_EPOCH_BIN) $(TEST_TIMER_APLITE_BIN) $(TEST_ANIMATION_BIN) $(TEST_DRAWING_APLITE_BIN) $(TEST_SETTINGS_BIN)
+all: $(TEST_TIMER_BIN) $(TEST_MAIN_BIN) $(TEST_DRAWING_BIN) $(TEST_TIMER_MULTI_BIN) $(TEST_MNEMONIC_BIN) $(TEST_EPOCH_BIN) $(TEST_TIMER_APLITE_BIN) $(TEST_ANIMATION_BIN) $(TEST_DRAWING_APLITE_BIN) $(TEST_SETTINGS_BIN) $(TEST_PLUGIN_SYNC_BIN)
 
 $(TEST_TIMER_BIN): $(TEST_TIMER_SRCS) $(TIMER_SRCS) $(MNEMONIC_SRCS)
 	$(CC) $(CFLAGS) $(INCLUDES) $^ -o $@ $(LDFLAGS) $(LIBS)
@@ -94,8 +96,13 @@ $(TEST_DRAWING_APLITE_BIN): $(TEST_DRAWING_SRCS) $(SRC_DIR)/drawing.c
 $(TEST_SETTINGS_BIN): $(TEST_SETTINGS_SRCS) $(SRC_DIR)/settings.c
 	$(CC) $(CFLAGS) -DPBL_PLATFORM_APLITE $(INCLUDES) $(TEST_SETTINGS_SRCS) -o $@ $(LDFLAGS) $(LIBS)
 
+# plugin_sync.c is #included by the test (it resets the module's statics), so it
+# is a prerequisite but must NOT be passed to gcc as a separate source.
+$(TEST_PLUGIN_SYNC_BIN): $(TEST_PLUGIN_SYNC_SRCS) $(SRC_DIR)/plugin_sync.c $(SRC_DIR)/plugin_sync.h $(TIMER_SRCS) $(MNEMONIC_SRCS)
+	$(CC) $(CFLAGS) $(INCLUDES) $(TEST_PLUGIN_SYNC_SRCS) $(TIMER_SRCS) $(MNEMONIC_SRCS) -o $@ $(LDFLAGS) $(LIBS)
+
 # Run all tests
-test: test_timer test_main test_drawing test_timer_multi test_mnemonic test_epoch test_timer_aplite test_animation test_drawing_aplite test_settings
+test: test_timer test_main test_drawing test_timer_multi test_mnemonic test_epoch test_timer_aplite test_animation test_drawing_aplite test_settings test_plugin_sync test_js
 
 # Run individual tests
 test_timer: $(TEST_TIMER_BIN)
@@ -128,5 +135,12 @@ test_drawing_aplite: $(TEST_DRAWING_APLITE_BIN)
 test_settings: $(TEST_SETTINGS_BIN)
 	./$(TEST_SETTINGS_BIN)
 
+test_plugin_sync: $(TEST_PLUGIN_SYNC_BIN)
+	./$(TEST_PLUGIN_SYNC_BIN)
+
+# The phone script and the plugin, with a mocked Pebble object (needs node)
+test_js:
+	node --test js/*.test.js
+
 clean:
-	rm -f $(TEST_TIMER_BIN) $(TEST_MAIN_BIN) $(TEST_DRAWING_BIN) $(TEST_TIMER_MULTI_BIN) $(TEST_MNEMONIC_BIN) $(TEST_EPOCH_BIN) $(TEST_TIMER_APLITE_BIN) $(TEST_ANIMATION_BIN) $(TEST_DRAWING_APLITE_BIN) $(TEST_SETTINGS_BIN)
+	rm -f $(TEST_PLUGIN_SYNC_BIN) $(TEST_TIMER_BIN) $(TEST_MAIN_BIN) $(TEST_DRAWING_BIN) $(TEST_TIMER_MULTI_BIN) $(TEST_MNEMONIC_BIN) $(TEST_EPOCH_BIN) $(TEST_TIMER_APLITE_BIN) $(TEST_ANIMATION_BIN) $(TEST_DRAWING_APLITE_BIN) $(TEST_SETTINGS_BIN)

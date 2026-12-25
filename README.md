@@ -165,6 +165,16 @@ QuickTimer versus in the default Pebble timer.
 | stopwatch    | 1          |  x                   |
 ```
 
+## Countdown on your watchface
+
+QuickTimer publishes the end time of your next timer as a Pebble plugin (source `timer/next`, a timestamp). Any watchface that accepts plugin data can show a countdown to it.
+
+- It needs Pebble mobile app 2.0.0 or later.
+- Paused timers and stopwatches do not count.
+- When you leave the app with a change the phone does not have yet, the app can stay open for up to 1 second.
+- If the phone is disconnected, the value is sent the next time you open QuickTimer.
+- Not on the original Pebble (aplite).
+
 ## Original Pebble (aplite) limits
 
 The original Pebble and Pebble Steel (aplite) have a 24KB app region for the
@@ -186,7 +196,7 @@ See "Aplite limits" in `docs/button-functions.md` for the details.
   - `sudo apt install libsdl1.2debian libfdt1 libsndio7.0`
   - `brew install uv`
 - create virtual env `conda create --prefix conda-env python=3.10` and activate it with `conda activate conda-env`, although i think it works up to python 3.13
-- `uv pip install pebble-tool`
+- `uv pip install pebble-tool` (5.5 or later; the plugin needs SDK 4.44 or later)
 - `pebble sdk install latest`
 - `pebble build`
 - `pebble install --emulator basalt`
@@ -239,6 +249,10 @@ make test_timer_aplite test_drawing_aplite
 
 # Run the animation tests (heap use, a full heap does not stop the app)
 make test_animation
+
+# Run the next timer plugin tests: the watch module, then the phone script
+# and plugin with a mocked Pebble object (needs node)
+make test_plugin_sync test_js
 ```
 
 To clean up test artifacts (removes the compiled binaries):

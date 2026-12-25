@@ -10,6 +10,7 @@
 #include <pebble.h>
 #include "main.h"
 #include "drawing.h"
+#include "plugin_sync.h"
 #include "settings.h"
 #include "timer.h"
 #include "timer_list.h"
@@ -301,7 +302,9 @@ static void prv_quit_callback(void *data) {
     prv_watch_arm();
     return;
   }
-  window_stack_pop(true);
+  if (!plugin_sync_exit(main_data.window, false)) {
+    window_stack_pop(true);
+  }
 }
 
 // Cancel the quit timer
@@ -432,6 +435,10 @@ static void prv_show_warning_overlay(const char *msg) {
 
 // Get the warning message to draw instead of the timer view (NULL = none)
 const char *main_get_warning_message(void) {
+  const char *exit_message = plugin_sync_exit_message();
+  if (exit_message) {
+    return exit_message;
+  }
 #if LAP_FEATURE
   if (s_show_warning) {
     return s_warning_text;
@@ -606,7 +613,7 @@ static void prv_select_press_begin(void) {
 // setting the click config again resets the click recognizers.
 static void prv_refresh_click_config(void) {
   bool armed = prv_lap_double_press_armed();
-  if (armed == main_data.select_multi_armed) {
+  if (plugin_sync_is_exiting() || armed == main_data.select_multi_armed) {
     return;
   }
   main_data.select_multi_armed = armed;
@@ -900,6 +907,11 @@ static void prv_watch_arm(void) {
     app_timer_cancel(s_watch_timer);
     s_watch_timer = NULL;
   }
+  // The end of the exit wait checks the alarms
+  if (plugin_sync_is_exiting()) {
+    return;
+  }
+  plugin_sync_update();
   // The Timer List holds the alarms while it is on top
   if (timer_list_is_on_top()) {
     return;
@@ -991,7 +1003,8 @@ static void prv_back_click_handler(ClickRecognizerRef recognizer, void *ctx) {
     prv_reset_new_expire_timer();
   } else {
     // view the lap just recorded, else silence the alarm, or quit if no alarm
-    if (!prv_flash_view_lap() && !prv_handle_alarm()) {
+    if (!prv_flash_view_lap() && !prv_handle_alarm() &&
+        !plugin_sync_exit(main_data.window, false)) {
       window_stack_pop(true);
     }
   }
@@ -1376,7 +1389,9 @@ static void prv_down_long_click_handler(ClickRecognizerRef recognizer, void *ctx
     return;
   }
   // quit app
-  window_stack_pop(true);
+  if (!plugin_sync_exit(main_data.window, true)) {
+    window_stack_pop(true);
+  }
 }
 
 // Up raw down click handler
@@ -1430,8 +1445,10 @@ static void prv_app_timer_callback(void *data) {
   // check if timer is complete. While the Timer List is on top it holds every
   // alarm, so the active slot's alarm must not start behind it: only keep the
   // refresh scheduled. Every list exit to this window runs the check again.
-  if (!timer_list_is_on_top()) {
+  if (!timer_list_is_on_top() && !plugin_sync_is_exiting()) {
     timer_check_elapsed();
+    // A countdown that ends, repeats or snoozes changes the next end
+    plugin_sync_update();
   }
   bool is_elapsed = timer_data.elapsed;
 
@@ -1680,24 +1697,15 @@ static void prv_initialize(void) {
   prv_watch_arm();
 }
 
-// Terminate the program
-static void prv_terminate(void) {
-  // unsubscribe from timer service
-  tick_timer_service_unsubscribe();
-  // stop any active lap flash and warning overlay
-  prv_flash_cancel();
-#if LAP_FEATURE
-  prv_select_press_end();
-  if (s_warning_timer) {
-    app_timer_cancel(s_warning_timer);
-    s_warning_timer = NULL;
-  }
+// Save the timers, the pending alarms and the wakeups for them. This runs at
+// exit, and also before an exit wait, so that a kill during the wait loses
+// nothing.
+static void prv_save_for_exit(void) {
+#if SETTINGS_SYNC_FEATURE
+  // An exit wait has scheduled already, and a second wakeup within one minute
+  // of the first fails
+  wakeup_cancel_all();
 #endif
-  // cancel backlight timer
-  if (backlight_timer) {
-    app_timer_cancel(backlight_timer);
-    backlight_timer = NULL;
-  }
   // Schedule one wakeup for the next alarm event of any timer, and save the
   // pending alarms so that the next launch watches the others. An ended slot
   // that is still in the watch mask is a held alarm, also when it is the
@@ -1731,6 +1739,66 @@ static void prv_terminate(void) {
                wakeup_slot, (int)(wakeup_time - now_s) + i * BACKUP_WAKEUP_DELAY_S, result);
     }
   }
+  timer_persist_store();
+}
+
+#if SETTINGS_SYNC_FEATURE
+// Alarms that had ended when the exit wait began: the exit went ahead with
+// them pending, so they do not stop it now
+static uint32_t s_ended_at_exit = 0;
+
+void main_sync_exit_begin(void) {
+  prv_cancel_quit_timer();
+  prv_stop_new_expire_timer();
+  if (s_watch_timer) {
+    app_timer_cancel(s_watch_timer);
+    s_watch_timer = NULL;
+  }
+  timer_watch_add_running();
+  s_ended_at_exit = timer_ended_mask(timer_watch_mask());
+  prv_save_for_exit();
+}
+
+bool main_sync_exit_done(void) {
+  uint32_t fresh = timer_ended_mask(timer_watch_mask()) & ~s_ended_at_exit;
+  if (timer_list_is_on_top()) {
+    if (!fresh || !timer_list_take_over_alarm()) {
+      return false;
+    }
+    wakeup_cancel_all();
+    return true;
+  }
+  if (!fresh) {
+    return false;
+  }
+  // The app stays open: it schedules again when it closes
+  wakeup_cancel_all();
+  window_set_click_config_provider(main_data.window, prv_click_config_provider);
+  s_held_logged_mask = 0;
+  prv_take_over(timer_find_ended_countdown(fresh));
+  return true;
+}
+#endif
+
+// Terminate the program
+static void prv_terminate(void) {
+  // unsubscribe from timer service
+  tick_timer_service_unsubscribe();
+  // stop any active lap flash and warning overlay
+  prv_flash_cancel();
+#if LAP_FEATURE
+  prv_select_press_end();
+  if (s_warning_timer) {
+    app_timer_cancel(s_warning_timer);
+    s_warning_timer = NULL;
+  }
+#endif
+  // cancel backlight timer
+  if (backlight_timer) {
+    app_timer_cancel(backlight_timer);
+    backlight_timer = NULL;
+  }
+  prv_save_for_exit();
   // destroy
 #ifdef PBL_MICROPHONE
   if (s_dictation_session) {
@@ -1738,7 +1806,6 @@ static void prv_terminate(void) {
     s_dictation_session = NULL;
   }
 #endif
-  timer_persist_store();
   drawing_terminate();
   layer_destroy(main_data.layer);
   window_destroy(main_data.window);

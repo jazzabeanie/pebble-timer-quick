@@ -57,9 +57,28 @@ Pebble.addEventListener('ready', function() {
   sendSettingsToWatch();
 });
 
+// Watch key 18: the UTC epoch second at which the next countdown ends, or 0.
+// plugin.js reads the stored value (the two share localStorage).
+function storeNextTimer(end) {
+  if (localStorage.getItem('next_timer_end') === String(end)) { return; }
+  localStorage.setItem('next_timer_end', String(end));
+  // Not every phone app gives PKJS this function; without it, subscribers get
+  // the value at their next refresh
+  if (typeof Pebble.refreshSources === 'function') {
+    try {
+      Pebble.refreshSources(['timer/next']);
+    } catch (err) {
+      console.log('QuickTimer: refresh error ' + err);
+    }
+  }
+}
+
 // Watch sends key 11 on startup to request settings.
 // Respond with current stored settings (defaults if nothing stored yet).
 Pebble.addEventListener('appmessage', function(e) {
+  if (e.payload.hasOwnProperty('18')) {
+    storeNextTimer(e.payload['18']);
+  }
   if (e.payload.hasOwnProperty('11')) {
     loadConfig();
     sendSettingsToWatch();

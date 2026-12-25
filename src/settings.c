@@ -1,5 +1,6 @@
 #include <pebble.h>
 #include "settings.h"
+#include "plugin_sync.h"
 
 #define PERSIST_SETTINGS_VERSION 6
 #define PERSIST_SETTINGS_VERSION_KEY 4342897
@@ -82,7 +83,9 @@ static void prv_retry_request(void *data) {
 }
 
 static void prv_outbox_failed(DictionaryIterator *iterator, AppMessageResult reason, void *context) {
-  if (!s_retry_timer) {
+  plugin_sync_outbox_failed(iterator, reason);
+  // Only the settings request is retried
+  if (!s_retry_timer && dict_find(iterator, APPMSG_KEY_REQUEST_SETTINGS)) {
     s_retry_timer = app_timer_register(1000, prv_retry_request, NULL);
   }
 }
@@ -97,6 +100,7 @@ static void prv_request_settings(void) {
 static void prv_inbox_received(DictionaryIterator *iterator, void *context) {
   bool changed = false;
   Tuple *t;
+  plugin_sync_js_ready();
 
   #define HANDLE(key, field) \
     t = dict_find(iterator, key); \
@@ -202,6 +206,7 @@ void settings_init(SettingsChangeCallback on_change) {
   app_message_open(app_message_inbox_size_maximum(), 128);
   app_message_register_inbox_received(prv_inbox_received);
   app_message_register_outbox_failed(prv_outbox_failed);
+  plugin_sync_init();
   prv_request_settings();
 #endif
 }
