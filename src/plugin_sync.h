@@ -25,7 +25,7 @@ void plugin_sync_js_ready(void);
 void plugin_sync_update(void);
 
 //! Call for every failed outbox message
-void plugin_sync_outbox_failed(DictionaryIterator *iterator);
+void plugin_sync_outbox_failed(DictionaryIterator *iterator, AppMessageResult reason);
 
 //! Call before the app closes itself. With an unsent value and a connected
 //! phone, this module takes over: it ignores all buttons on `window`, waits

@@ -158,6 +158,7 @@ typedef struct Tuple Tuple;
 typedef enum {
   APP_MSG_OK = 0,
   APP_MSG_SEND_TIMEOUT = 1 << 1,
+  APP_MSG_NOT_CONNECTED = 1 << 3,
   APP_MSG_BUSY = 1 << 6,
 } AppMessageResult;
 typedef void (*AppMessageOutboxSent)(DictionaryIterator *iterator, void *context);

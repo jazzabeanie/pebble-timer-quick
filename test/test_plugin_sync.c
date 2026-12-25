@@ -178,7 +178,7 @@ static void prv_countdown(uint8_t slot, int64_t length_ms, int64_t elapsed_ms) {
 
 // The phone acknowledges the message in the outbox
 static void prv_ack(void) { s_sent_callback(&s_outbox, NULL); }
-static void prv_nack(void) { plugin_sync_outbox_failed(&s_outbox); }
+static void prv_nack(void) { plugin_sync_outbox_failed(&s_outbox, APP_MSG_SEND_TIMEOUT); }
 
 // --- The value ---
 static void test_value_is_earliest_running_countdown(void **state) {
@@ -300,7 +300,7 @@ static void test_other_messages_are_ignored(void **state) {
   prv_countdown(0, 600000, 0);
   plugin_sync_js_ready();
   struct DictionaryIterator settings_request = {.key = 11};
-  plugin_sync_outbox_failed(&settings_request);
+  plugin_sync_outbox_failed(&settings_request, APP_MSG_NOT_CONNECTED);
   s_sent_callback(&settings_request, NULL);
   assert_true(s_in_flight);
 }
@@ -393,6 +393,19 @@ static void test_exit_retries_a_failed_send(void **state) {
   assert_int_equal(s_pop_all_count, 1);
 }
 
+// The watch can report a connection for a while after the phone has gone
+static void test_exit_closes_when_the_send_finds_no_phone(void **state) {
+  prv_countdown(0, 600000, 0);
+  plugin_sync_js_ready();
+  assert_true(plugin_sync_exit(NULL, true));
+  plugin_sync_outbox_failed(&s_outbox, APP_MSG_NOT_CONNECTED);
+  assert_int_equal(s_pop_all_count, 1);
+  assert_false(plugin_sync_is_exiting());
+  prv_wait(2000);
+  assert_int_equal(s_send_count, 1);
+  assert_int_equal(s_pop_all_count, 1);
+}
+
 static void test_exit_ignores_all_buttons(void **state) {
   prv_countdown(0, 600000, 0);
   assert_true(plugin_sync_exit(NULL, false));
@@ -451,6 +464,7 @@ int main(void) {
     cmocka_unit_test_setup(test_exit_times_out, setup),
     cmocka_unit_test_setup(test_exit_waits_for_js_to_be_ready, setup),
     cmocka_unit_test_setup(test_exit_retries_a_failed_send, setup),
+    cmocka_unit_test_setup(test_exit_closes_when_the_send_finds_no_phone, setup),
     cmocka_unit_test_setup(test_exit_ignores_all_buttons, setup),
     cmocka_unit_test_setup(test_exit_stays_open_for_an_alarm, setup),
     cmocka_unit_test_setup(test_exit_message_only_after_delete, setup),

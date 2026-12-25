@@ -522,7 +522,7 @@ The app publishes the time at which the next timer ends, so that any watchface c
 | Hold Down on "Delete all" | Yes |
 | Hold Down on the last timer in the list | Yes |
 
-With nothing to send, or with the phone disconnected, the app closes at once. If a countdown ends during the wait, its alarm shows and the app stays open. Without an acknowledgement (timeout, disconnected phone, or a system long press on Back, which the app cannot delay), the next launch sends the value.
+With nothing to send, or with the phone disconnected, the app closes at once. The watch can report a connection after the phone has gone: the wait then ends as soon as the send fails as "not connected". If a countdown ends during the wait, its alarm shows and the app stays open. Without an acknowledgement (timeout, disconnected phone, or a system long press on Back, which the app cannot delay), the next launch sends the value.
 
 Tests: `test_plugin_sync.c`, `test_main_logic.c::test_sync_*`, `test/js/next-timer.test.js`.
 

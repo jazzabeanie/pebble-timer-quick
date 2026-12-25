@@ -123,11 +123,17 @@ static void prv_outbox_sent(DictionaryIterator *iterator, void *context) {
   }
 }
 
-void plugin_sync_outbox_failed(DictionaryIterator *iterator) {
+void plugin_sync_outbox_failed(DictionaryIterator *iterator, AppMessageResult reason) {
   if (!dict_find(iterator, KEY_NEXT_TIMER_END)) {
     return;
   }
   s_in_flight = false;
+  // The connection check can say "connected" for a while after the phone has
+  // gone. The failed send knows better: do not wait. The next launch sends.
+  if (s_exiting && reason == APP_MSG_NOT_CONNECTED) {
+    prv_finish_exit();
+    return;
+  }
   if (s_failures <= MAX_RETRIES) {
     s_failures++;
   }

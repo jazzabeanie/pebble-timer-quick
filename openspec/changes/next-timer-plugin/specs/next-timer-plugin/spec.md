@@ -33,6 +33,10 @@ On each exit that the app controls, with the phone connected and an unconfirmed 
 - **WHEN** the phone is disconnected or the value is confirmed
 - **THEN** the app closes at once
 
+#### Scenario: The send finds no phone
+- **WHEN** a send during the wait fails as "not connected"
+- **THEN** the app closes at once, also if the connection check reported a phone
+
 #### Scenario: Countdown ends during the wait
 - **WHEN** another countdown reaches zero during the wait
 - **THEN** its alarm is shown and the app stays open
