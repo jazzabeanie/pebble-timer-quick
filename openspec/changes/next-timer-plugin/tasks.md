@@ -17,4 +17,4 @@
 
 - [x] 4.1 C and JS tests, build of six platforms, `test/check_build.sh`, emulator tests
 - [x] 4.2 `docs/button-functions.md`, README
-- [ ] 4.3 Real watch and phone checklist, ACK time
+- [x] 4.3 Real watch and phone checklist, ACK time (JS ready 329 ms, launch ACK 335 ms, exit ACK 25 ms)
