@@ -83,6 +83,7 @@ static void prv_retry_request(void *data) {
 }
 
 static void prv_outbox_failed(DictionaryIterator *iterator, AppMessageResult reason, void *context) {
+  plugin_sync_outbox_failed(iterator);
   // Only the settings request is retried
   if (!s_retry_timer && dict_find(iterator, APPMSG_KEY_REQUEST_SETTINGS)) {
     s_retry_timer = app_timer_register(1000, prv_retry_request, NULL);

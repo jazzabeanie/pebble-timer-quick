@@ -262,19 +262,6 @@
             ]
           },
           "suggestedRefreshIntervalSec": 60
-        },
-        {
-          "category": "timer",
-          "items": [
-            "debug"
-          ],
-          "properties": {
-            "text": [
-              "shortText",
-              "longText"
-            ]
-          },
-          "suggestedRefreshIntervalSec": 60
         }
       ]
     }

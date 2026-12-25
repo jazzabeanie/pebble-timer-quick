@@ -151,3 +151,20 @@ AppLaunchReason launch_reason(void);
 typedef int32_t WakeupId;
 bool wakeup_get_launch_event(WakeupId *wakeup_id, int32_t *cookie);
 WakeupId wakeup_schedule(time_t timestamp, int32_t cookie, bool notify_if_missed);
+
+// --- AppMessage (only what plugin_sync.c uses) ---
+typedef struct DictionaryIterator DictionaryIterator;
+typedef struct Tuple Tuple;
+typedef enum {
+  APP_MSG_OK = 0,
+  APP_MSG_SEND_TIMEOUT = 1 << 1,
+  APP_MSG_BUSY = 1 << 6,
+} AppMessageResult;
+typedef void (*AppMessageOutboxSent)(DictionaryIterator *iterator, void *context);
+Tuple *dict_find(const DictionaryIterator *iter, const uint32_t key);
+int dict_write_uint32(DictionaryIterator *iter, const uint32_t key, const uint32_t value);
+AppMessageResult app_message_outbox_begin(DictionaryIterator **iterator);
+AppMessageResult app_message_outbox_send(void);
+AppMessageOutboxSent app_message_register_outbox_sent(AppMessageOutboxSent callback);
+void window_stack_pop_all(const bool animated);
+#define NUM_BUTTONS 4

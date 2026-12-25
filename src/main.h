@@ -103,3 +103,11 @@ const char *main_get_warning_message(void);
 //! Shows the approaching-limit warning (message + three short vibrations)
 //! when 3 or fewer slots remain free.
 void main_notify_timer_created(void);
+
+//! The app is about to wait before it closes (see plugin_sync.h): save the
+//! timers, schedule the wakeups, and stop what must not run during the wait
+void main_sync_exit_begin(void);
+
+//! The wait is over. A countdown that ended during the wait takes the screen.
+//! @return True if an alarm is shown, so the app must stay open
+bool main_sync_exit_done(void);

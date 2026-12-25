@@ -57,36 +57,27 @@ Pebble.addEventListener('ready', function() {
   sendSettingsToWatch();
 });
 
-// Watch sends key 11 on startup to request settings.
-// Respond with current stored settings (defaults if nothing stored yet).
-// PROTOTYPE (next-timer plugin): keep what the watch sends, for plugin.js
-function storeNextTimer(payload) {
-  var debug = {};
-  try { debug = JSON.parse(localStorage.getItem('next_debug')) || {}; } catch (e) {}
-  if (payload.hasOwnProperty('18')) {
-    localStorage.setItem('next_end', String(payload['18']));
-    debug.received = Math.round(Date.now() / 1000);
-  }
-  if (payload.hasOwnProperty('19')) { debug.ready = payload['19']; }
-  if (payload.hasOwnProperty('20')) { debug.ack = payload['20']; }
-  if (payload.hasOwnProperty('21')) { debug.exitAck = payload['21']; }
+// Watch key 18: the UTC epoch second at which the next countdown ends, or 0.
+// plugin.js reads the stored value (the two share localStorage).
+function storeNextTimer(end) {
+  if (localStorage.getItem('next_timer_end') === String(end)) { return; }
+  localStorage.setItem('next_timer_end', String(end));
+  // Not every phone app gives PKJS this function; without it, subscribers get
+  // the value at their next refresh
   if (typeof Pebble.refreshSources === 'function') {
     try {
-      Pebble.refreshSources(['timer/next', 'timer/debug']);
-      debug.refresh = 'yes';
+      Pebble.refreshSources(['timer/next']);
     } catch (err) {
-      debug.refresh = 'error';
+      console.log('QuickTimer: refresh error ' + err);
     }
-  } else {
-    debug.refresh = 'no';
   }
-  localStorage.setItem('next_debug', JSON.stringify(debug));
-  console.log('QuickTimer: next timer ' + JSON.stringify(payload) + ' ' + JSON.stringify(debug));
 }
 
+// Watch sends key 11 on startup to request settings.
+// Respond with current stored settings (defaults if nothing stored yet).
 Pebble.addEventListener('appmessage', function(e) {
-  if (e.payload.hasOwnProperty('18') || e.payload.hasOwnProperty('20')) {
-    storeNextTimer(e.payload);
+  if (e.payload.hasOwnProperty('18')) {
+    storeNextTimer(e.payload['18']);
   }
   if (e.payload.hasOwnProperty('11')) {
     loadConfig();

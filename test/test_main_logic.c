@@ -421,6 +421,12 @@ void timer_list_window_push(void) {
   s_mock_list_on_top = true;
 }
 bool timer_list_is_on_top(void) { return s_mock_list_on_top; }
+static bool s_mock_list_has_held = false;
+static int s_list_take_over_count = 0;
+bool timer_list_take_over_alarm(void) {
+  s_list_take_over_count++;
+  return s_mock_list_has_held;
+}
 
 // --- Launch reason / wakeup event stubs ---
 static AppLaunchReason s_mock_launch_reason = APP_LAUNCH_SYSTEM;
@@ -436,8 +442,29 @@ bool wakeup_get_launch_event(WakeupId *wakeup_id, int32_t *cookie) {
 #define main app_main
 #include "../src/main.c"
 
-// PROTOTYPE (next-timer plugin): never delay the exit in these tests
-bool plugin_sync_exit(Window *window) { return false; }
+// --- plugin_sync stub ---
+// plugin_sync.c has its own tests. Here the stub starts an exit wait when a
+// test sets s_sync_wait, and the test ends it with main_sync_exit_done().
+static bool s_sync_wait = false;
+static bool s_sync_exiting = false;
+static bool s_sync_deleted = false;
+static int s_sync_exit_calls = 0;
+static int s_sync_update_calls = 0;
+void plugin_sync_init(void) {}
+void plugin_sync_js_ready(void) {}
+void plugin_sync_update(void) { s_sync_update_calls++; }
+bool plugin_sync_exit(Window *window, bool deleted) {
+  s_sync_exit_calls++;
+  s_sync_deleted = deleted;
+  if (!s_sync_wait) return false;
+  s_sync_exiting = true;
+  main_sync_exit_begin();
+  return true;
+}
+bool plugin_sync_is_exiting(void) { return s_sync_exiting; }
+const char *plugin_sync_exit_message(void) {
+  return (s_sync_exiting && s_sync_deleted) ? "Deleted" : NULL;
+}
 #undef main
 
 // Put the app's static state back to what a new process starts with. Every
@@ -3172,6 +3199,156 @@ static void test_alarm_takeover_clears_the_freeze(void **state) {
     s_blocked_buttons = 0;
 }
 
+
+////////////////////////////////////////////////////////////////////////////////
+// next-timer-plugin: the exit wait
+
+static void prv_sync_begin(uint64_t at_ms) {
+    prv_sim_begin(at_ms);
+    s_sync_wait = false;
+    s_sync_exiting = false;
+    s_sync_deleted = false;
+    s_sync_exit_calls = 0;
+    s_sync_update_calls = 0;
+    s_mock_list_has_held = false;
+    s_list_take_over_count = 0;
+}
+
+static int prv_sync_teardown(void **state) {
+    s_sync_wait = false;
+    s_sync_exiting = false;
+    return prv_sim_teardown(state);
+}
+
+// Two running countdowns, slot 0 (10 min) on screen
+static void prv_sync_two_countdowns(uint64_t t0, int64_t second_length_ms) {
+    prv_slot_countdown(0, 600000, 600000);
+    prv_slot_countdown(1, second_length_ms, second_length_ms);
+    prv_sim_save(0);
+    prv_sim_launch_saved(APP_LAUNCH_SYSTEM, 0);
+    main_data.control_mode = ControlModeCounting;
+    timer_set_active_slot(0);
+}
+
+static void test_sync_back_exit_waits_and_saves_first(void **state) {
+    prv_sync_begin(10000000);
+    prv_sync_two_countdowns(10000000, 1200000);
+    s_sync_wait = true;
+    int pops = s_window_pop_count;
+    s_wakeup_count = 0;
+    prv_sim_press(BUTTON_ID_BACK, 100);
+    assert_int_equal(s_window_pop_count, pops);
+    assert_false(s_sync_deleted);
+    // The alarm is safe before the wait: wakeup and pending mask are saved
+    assert_int_equal(s_wakeup_count, 3);
+    assert_int_equal(prv_saved_pending_mask(), 0x3);
+    assert_null(main_data.new_expire_timer);
+    assert_null(main_data.quit_timer);
+}
+
+static void test_sync_back_exit_without_wait_closes(void **state) {
+    prv_sync_begin(10000000);
+    prv_sync_two_countdowns(10000000, 1200000);
+    int pops = s_window_pop_count;
+    prv_sim_press(BUTTON_ID_BACK, 100);
+    assert_int_equal(s_sync_exit_calls, 1);
+    assert_int_equal(s_window_pop_count, pops + 1);
+}
+
+static void test_sync_delete_waits_and_shows_deleted(void **state) {
+    prv_sync_begin(10000000);
+    prv_sync_two_countdowns(10000000, 1200000);
+    s_sync_wait = true;
+    int pops = s_window_pop_count;
+    prv_sim_press(BUTTON_ID_DOWN, 1000);
+    assert_int_equal(timer_count, 1);
+    assert_true(s_sync_deleted);
+    assert_int_equal(s_window_pop_count, pops);
+    assert_string_equal(main_get_warning_message(), "Deleted");
+}
+
+static void test_sync_quit_callback_waits(void **state) {
+    prv_sync_begin(10000000);
+    prv_sync_two_countdowns(10000000, 1500000);
+    s_sync_wait = true;
+    int pops = s_window_pop_count;
+    prv_quit_callback(NULL);
+    assert_int_equal(s_sync_exit_calls, 1);
+    assert_int_equal(s_window_pop_count, pops);
+}
+
+// The exit schedules again after the wait did: our own wakeups must not block
+static void test_sync_terminate_after_wait_reschedules(void **state) {
+    prv_sync_begin(10000000);
+    prv_sync_two_countdowns(10000000, 1200000);
+    s_sync_wait = true;
+    prv_sim_press(BUTTON_ID_BACK, 100);
+    int cancels = s_wakeup_cancel_all_count;
+    s_wakeup_count = 0;
+    prv_sim_exit();
+    assert_true(s_wakeup_cancel_all_count > cancels);
+    assert_int_equal(s_wakeup_count, 3);
+    assert_true(s_wakeups[0].result >= 0);
+}
+
+static void test_sync_countdown_ending_during_wait_takes_over(void **state) {
+    prv_sync_begin(10000000);
+    // Slot 1 ends 500 ms after the Back press
+    prv_sync_two_countdowns(10000000, 1000);
+    prv_sim_wait(500);
+    s_sync_wait = true;
+    prv_sim_press(BUTTON_ID_BACK, 100);
+    prv_sim_wait(600);
+    assert_int_equal(timer_get_active_slot(), 0);
+    int cancels = s_wakeup_cancel_all_count;
+    s_sync_exiting = false;
+    assert_true(main_sync_exit_done());
+    prv_assert_alarm_showing(1);
+    assert_true(s_wakeup_cancel_all_count > cancels);
+}
+
+// The deleted timer's place goes to a countdown that ends during the wait
+static void test_sync_no_alarm_start_during_wait(void **state) {
+    prv_sync_begin(10000000);
+    prv_sync_two_countdowns(10000000, 2000);
+    s_sync_wait = true;
+    prv_sim_press(BUTTON_ID_DOWN, 1000);
+    prv_log_clear();
+    prv_sim_wait(1500);
+    assert_int_equal(prv_log_count("TEST_STATE:alarm_start"), 0);
+}
+
+static void test_sync_done_without_new_alarm_closes(void **state) {
+    prv_sync_begin(10000000);
+    prv_sync_two_countdowns(10000000, 1200000);
+    s_sync_wait = true;
+    prv_sim_press(BUTTON_ID_BACK, 100);
+    s_sync_exiting = false;
+    assert_false(main_sync_exit_done());
+}
+
+static void test_sync_done_with_list_on_top_asks_list(void **state) {
+    prv_sync_begin(10000000);
+    prv_sync_two_countdowns(10000000, 1000);
+    s_mock_list_on_top = true;
+    main_sync_exit_begin();
+    assert_false(main_sync_exit_done());
+    assert_int_equal(s_list_take_over_count, 0);
+    prv_sim_wait(1500);
+    s_mock_list_has_held = true;
+    assert_true(main_sync_exit_done());
+    assert_int_equal(s_list_take_over_count, 1);
+    s_mock_list_on_top = false;
+}
+
+static void test_sync_update_after_a_press(void **state) {
+    prv_sync_begin(10000000);
+    prv_sync_two_countdowns(10000000, 1200000);
+    int updates = s_sync_update_calls;
+    prv_sim_press(BUTTON_ID_SELECT, 100);
+    assert_true(s_sync_update_calls > updates);
+}
+
 int main(void) {
     const struct CMUnitTest tests[] = {
         cmocka_unit_test(test_sim_no_alarm_on_stopwatch_after_edit_increment),
@@ -3288,6 +3465,17 @@ int main(void) {
         cmocka_unit_test_teardown(test_click_handlers_clear_the_freeze, prv_lap_teardown),
         cmocka_unit_test_teardown(test_lap_full_clears_the_freeze, prv_lap_teardown),
         cmocka_unit_test_teardown(test_freeze_safety_timeout, prv_lap_teardown),
+        // next-timer-plugin
+        cmocka_unit_test_teardown(test_sync_back_exit_waits_and_saves_first, prv_sync_teardown),
+        cmocka_unit_test_teardown(test_sync_back_exit_without_wait_closes, prv_sync_teardown),
+        cmocka_unit_test_teardown(test_sync_delete_waits_and_shows_deleted, prv_sync_teardown),
+        cmocka_unit_test_teardown(test_sync_quit_callback_waits, prv_sync_teardown),
+        cmocka_unit_test_teardown(test_sync_terminate_after_wait_reschedules, prv_sync_teardown),
+        cmocka_unit_test_teardown(test_sync_countdown_ending_during_wait_takes_over, prv_sync_teardown),
+        cmocka_unit_test_teardown(test_sync_no_alarm_start_during_wait, prv_sync_teardown),
+        cmocka_unit_test_teardown(test_sync_done_without_new_alarm_closes, prv_sync_teardown),
+        cmocka_unit_test_teardown(test_sync_done_with_list_on_top_asks_list, prv_sync_teardown),
+        cmocka_unit_test_teardown(test_sync_update_after_a_press, prv_sync_teardown),
         cmocka_unit_test_teardown(test_press_down_during_flash_freezes_running_stopwatch, prv_lap_teardown),
         cmocka_unit_test_teardown(test_double_press_blocked_by_input_guard, prv_lap_teardown),
         cmocka_unit_test_teardown(test_alarm_takeover_clears_the_freeze, prv_lap_teardown),
