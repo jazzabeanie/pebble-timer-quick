@@ -16,5 +16,5 @@
 ## 4. Verification and docs
 
 - [ ] 4.1 C and JS tests, build of six platforms, `test/check_build.sh`, emulator tests
-- [ ] 4.2 `docs/button-functions.md`, README
+- [x] 4.2 `docs/button-functions.md`, README
 - [ ] 4.3 Real watch and phone checklist, ACK time

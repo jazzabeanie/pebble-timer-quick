@@ -503,6 +503,31 @@ the corner background is dark. Color test: `test/test_drawing.c::test_repeat_cou
 
 ---
 
+## Next Timer Plugin and the Exit Wait (not on aplite)
+
+The app publishes the time at which the next timer ends, so that any watchface can show a countdown (Pebble Plugins, source `timer/next`). The watch sends it to the phone script, which stores it for `plugin.js`.
+
+**The value.** The end of the earliest running countdown: the current cycle of a repeating timer, or the end after a snooze. Paused timers, stopwatches, and ringing or held alarms do not count. With no running countdown the value is "none". The watch sends it when it changes, after the phone script is ready. During an edit it sends nothing; the end of the edit sends the result.
+
+**Exit wait.** When the app closes itself, the phone is connected, and the phone does not have the current value, the app first saves the timers and schedules the wakeups, then waits for the acknowledgement for at most 1 s (`PLUGIN_SYNC_EXIT_WAIT_MS`). **All buttons are ignored during the wait.** After a delete the screen shows "Deleted". This applies to each exit that the app controls:
+
+| Exit | "Deleted" |
+|------|-----------|
+| Back in Counting mode | No |
+| Hold Down (delete the timer on screen) | Yes |
+| Auto-quit after an edit | No |
+| Back in the Timer List | No |
+| Timer List idle timeout (30 s) | No |
+| Hold Down on "New Timer" | No |
+| Hold Down on "Delete all" | Yes |
+| Hold Down on the last timer in the list | Yes |
+
+With nothing to send, or with the phone disconnected, the app closes at once. If a countdown ends during the wait, its alarm shows and the app stays open. Without an acknowledgement (timeout, disconnected phone, or a system long press on Back, which the app cannot delay), the next launch sends the value.
+
+Tests: `test_plugin_sync.c`, `test_main_logic.c::test_sync_*`, `test/js/next-timer.test.js`.
+
+---
+
 ## Settings
 
 Settings are configured via the Pebble mobile app (tap the gear icon next to the app). Changes are sent to the watch via AppMessage and persisted across launches.
